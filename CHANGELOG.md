@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### X-Tailsitter fork
+
+- Raise the ground-stationary guard AGL limits from 0.45/0.70 m to 1.00/1.30 m
+  for aircraft that stand tall on their tail. This applies to every airframe.
+- Add the `XTS500` (PX4 5030) and `XTS13` (PX4 5031) mappings and airframe files.
+  `XTS13` is the default `config_name`.
+- Link the C++ runtime into the Linux plugin, so one binary serves Ubuntu 22.04
+  and 24.04. Build both in CI.
+- Add ready-to-copy Windows and Linux binaries in `prebuilt/`.
+
 ## [4.5.1] - 2026-12-08
 
 ### Fixed

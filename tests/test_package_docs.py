@@ -58,7 +58,7 @@ class PackageDocs(unittest.TestCase):
         self.stage()
         self.assertEqual(missing_links(self.package), [])
         profiles = list(self.package.rglob('[0-9][0-9][0-9][0-9]_xplane_*'))
-        self.assertEqual(len(profiles), 5)
+        self.assertEqual(len(profiles), 7)
         self.assertTrue(all(p.parent == self.package / 'px4_airframes' for p in profiles))
         self.assertFalse(any(p.is_symlink() for p in self.package.rglob('*')))
         self.assertEqual((self.package / '64/config.ini').read_bytes(),

@@ -245,8 +245,10 @@ elseif(UNIX)
 
     # Linux-specific linker flags
     # Note: -Wl,--allow-shlib-undefined allows undefined symbols (resolved by X-Plane at runtime)
+    # The C++ runtime is linked in, so the plugin does not depend on the distribution's libstdc++ and one binary
+    # built on Ubuntu 22.04 also loads on 24.04. The export map keeps those symbols private to the plugin.
     set_target_properties(${PROJECT_NAME} PROPERTIES
-        LINK_FLAGS "-rdynamic -nodefaultlibs -Wl,--allow-shlib-undefined"
+        LINK_FLAGS "-static-libstdc++ -static-libgcc -Wl,--version-script=${CMAKE_SOURCE_DIR}/cmake/lin_exports.map -Wl,--allow-shlib-undefined"
     )
 endif()
 
@@ -272,10 +274,9 @@ elseif(APPLE)
     )
 
 elseif(UNIX)
-    # Linux shared libraries
+    # XPLM and XPWidgets are not linked: X-Plane provides them when it loads the plugin. XPLM_64.so also exports a
+    # C++ runtime, which would be used in place of the static one if it were linked here.
     target_link_libraries(${PROJECT_NAME} PRIVATE
-        ${SDK_LIB_DIR}/XPLM_64.so
-        ${SDK_LIB_DIR}/XPWidgets_64.so
         GL
     )
 endif()

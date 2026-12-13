@@ -25,6 +25,8 @@ change a PX4 run.
 | Ehang 184 | `5010_xplane_ehang184` | `xplane_ehang184` / 5010 |
 | Alia 250 | `5020_xplane_alia250` | `xplane_alia250` / 5020 |
 | QuadTailsitter | `5021_xplane_qtailsitter` | `xplane_qtailsitter` / 5021 |
+| X_Tailsitter_500 (not in the launcher) | `5030_xplane_xts500` | `PX4_SYS_AUTOSTART=5030` |
+| X_Tailsitter_13 (not in the launcher, not flown yet) | `5031_xplane_xts_v2` | `PX4_SYS_AUTOSTART=5031` |
 
 QuadTailsitter has one canonical 209-value profile for its matching 2 kg,
 0.6 m-span aircraft. There is no alternate profile to opt into. Keep the

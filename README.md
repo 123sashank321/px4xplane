@@ -1,4 +1,42 @@
-# PX4-XPlane
+# PX4-XPlane (X-Tailsitter fork)
+
+Fork of [alireza787b/px4xplane](https://github.com/alireza787b/px4xplane) v4.5.1 for the X-Tailsitter VTOL aircraft.
+Runs in X-Plane 12 on Windows and on Ubuntu 22.04 and 24.04. See the [changelog](https://github.com/123sashank321/px4xplane/blob/master/CHANGELOG.md) for the differences.
+
+**Install**
+
+1. Copy `prebuilt/px4xplane` into `<X-Plane 12>/Resources/plugins/`. It holds `win.xpl` and `lin.xpl`; X-Plane loads
+   the right one.
+2. In `px4xplane/64/config.ini` set `config_name` to the aircraft:
+
+   | Aircraft | `config_name` | PX4 airframe | Status |
+   |---|---|---|---|
+   | X_Tailsitter_13 (13 kg) | `XTS13` (default) | `5031_xplane_xts_v2` | not flown in PX4 yet |
+   | X_Tailsitter_500 (25 kg) | `XTS500` | `5030_xplane_xts500` | hover, transition and cruise flown in SITL on Windows |
+
+3. Copy the airframe file from `config/px4_params/` to `ROMFS/px4fmu_common/init.d-posix/airframes/` in PX4-Autopilot,
+   add its name to the `CMakeLists.txt` there, and run `make px4_sitl_default`.
+4. Load the aircraft in X-Plane, start PX4, then select Plugins > px4xplane > Connect.
+
+   - PX4 on the same Ubuntu machine as X-Plane:
+     `PX4_SYS_AUTOSTART=5031 ./build/px4_sitl_default/bin/px4`
+   - PX4 in WSL2 with X-Plane on Windows:
+     `PX4_SIM_HOSTNAME=$(ip route | awk '/default/{print $3; exit}') PX4_SYS_AUTOSTART=5031 ./build/px4_sitl_default/bin/px4`
+
+The aircraft models are not in this repository.
+
+**Build on Ubuntu 22.04 or 24.04**
+
+```bash
+sudo apt install build-essential cmake git libgl1-mesa-dev
+git clone --recursive https://github.com/123sashank321/px4xplane.git && cd px4xplane
+cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j
+# plugin folder: build/lin/Release/px4xplane
+```
+
+The rest of this page is the upstream README. Its download links point to the upstream plugin, without these changes.
+
+---
 
 <p align="center">
   <img src="docs/assets/px4xplane-logo.svg" alt="PX4-XPlane logo" width="420">

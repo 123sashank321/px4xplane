@@ -68,3 +68,7 @@ config/px4_params/* text eol=lf
 #*.PDF   diff=astextplain
 #*.rtf   diff=astextplain
 #*.RTF   diff=astextplain
+
+# Linker script and prebuilt plugins
+*.map text eol=lf
+*.xpl binary

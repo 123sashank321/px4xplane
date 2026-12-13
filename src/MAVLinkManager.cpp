@@ -155,8 +155,8 @@ struct GroundSensorContractState {
 };
 
 constexpr float GroundGuardAglMinM = -0.75f;
-constexpr float GroundGuardAglActivateMaxM = 0.45f;
-constexpr float GroundGuardAglReleaseMaxM = 0.70f;
+constexpr float GroundGuardAglActivateMaxM = 1.00f;  // upstream 0.45: X-Tailsitter 500 stands with y_agl 0.76 m
+constexpr float GroundGuardAglReleaseMaxM = 1.30f;  // upstream 0.70
 // Some X-Plane aircraft can creep or briefly roll from idle/contact physics before
 // PX4 commands any motor output. Keep the zero-motion sensor contract latched for
 // that uncommanded ground motion, but release immediately on a real PX4 motor
