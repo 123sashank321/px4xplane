@@ -98,6 +98,7 @@ param set-default FW_R_LIM 35
 # PX4's command by (V / 44.4)^1.83, so hover takes about 0.38 on a full pack and 0.60 on the semi-solid pack at 20 %.
 # The hover thrust estimator follows that during flight. The gains below hold for this range (check_5031.py).
 param set-default MPC_THR_HOVER 0.38
+param set-default HTE_THR_RANGE 0.30         # default 0.2 stops at 0.58; the semi-solid pack needs 0.60 at 20 %
 param set-default THR_MDL_FAC 0.0
 param set-default FW_THR_TRIM 0.09
 
