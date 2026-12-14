@@ -31,6 +31,7 @@ static bool connected = false;
 std::map<int, int> ConnectionManager::motorMappings;
 SocketHandle ConnectionManager::sockfd = INVALID_SOCKET_HANDLE;
 SocketHandle ConnectionManager::newsockfd = INVALID_SOCKET_HANDLE;
+SocketHandle ConnectionManager::onboardUdpSocket = INVALID_SOCKET_HANDLE;
 
 int ConnectionManager::sitlPort = 4560;
 std::string ConnectionManager::status = "Disconnected";
@@ -253,6 +254,17 @@ void ConnectionManager::tryAcceptConnection() {
     peerEndpoint = endpointString(cli_addr);
     pendingSendQueue.clear();
 
+    // PX4's onboard MAVLink port on the same host, for messages its simulator link ignores.
+    // ponytail: PX4 instance 0 only (14280); other instances listen on 14280 + instance.
+    closeSocket(onboardUdpSocket);
+    onboardUdpSocket = socket(AF_INET, SOCK_DGRAM, 0);
+    cli_addr.sin_port = htons(14280);
+    if (onboardUdpSocket != INVALID_SOCKET_HANDLE &&
+        (!setSocketNonBlocking(onboardUdpSocket, "onboard UDP") ||
+         connect(onboardUdpSocket, reinterpret_cast<sockaddr*>(&cli_addr), sizeof(cli_addr)) != 0)) {
+        closeSocket(onboardUdpSocket);
+    }
+
     // Successfully connected!
     std::string connectedMsg = "px4xplane: PX4 SITL connected successfully from " + peerEndpoint + "\n";
     XPLMDebugString(connectedMsg.c_str());
@@ -374,6 +386,7 @@ void ConnectionManager::disconnect() {
     sockfd = INVALID_SOCKET_HANDLE;
     closeSocket(newsockfd); // Close the newsockfd
     newsockfd = INVALID_SOCKET_HANDLE;
+    closeSocket(onboardUdpSocket);
     pendingSendQueue.clear();
     peerEndpoint.clear();
 
@@ -419,6 +432,13 @@ uint64_t ConnectionManager::sendData(const uint8_t* buffer, int len) {
     }
 
     return flushSendQueue() ? completionToken : 0;
+}
+
+void ConnectionManager::sendOnboardUdp(const uint8_t* buffer, int len) {
+    if (onboardUdpSocket != INVALID_SOCKET_HANDLE) {
+        // Best effort: a lost datagram is replaced by the next one.
+        (void)send(onboardUdpSocket, reinterpret_cast<const char*>(buffer), len, 0);
+    }
 }
 
 bool ConnectionManager::flushSendQueue() {

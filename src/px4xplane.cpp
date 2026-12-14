@@ -1456,6 +1456,7 @@ static float lastSensorSendTime = 0.0f;
 static float lastGpsSendTime = 0.0f;
 static float lastStateQuatSendTime = 0.0f;
 static float lastRcSendTime = 0.0f;
+static float lastBatterySendTime = 0.0f;
 static float lastDiagnosticLogTime = 0.0f;
 static int diagnosticSensorCount = 0;
 static int diagnosticGpsCount = 0;
@@ -2088,6 +2089,7 @@ float MyFlightLoopCallback(float inElapsedSinceLastCall, float inElapsedTimeSinc
 		lastGpsSendTime = 0.0f;
 		lastStateQuatSendTime = 0.0f;
 		lastRcSendTime = 0.0f;
+		lastBatterySendTime = 0.0f;
 		lastDiagnosticLogTime = 0.0f;
 	}
 
@@ -2181,6 +2183,12 @@ float MyFlightLoopCallback(float inElapsedSinceLastCall, float inElapsedTimeSinc
 		MAVLinkManager::sendHILRCInputs();
 		diagnosticRcCount++;
 		lastRcSendTime = currentSimTime;
+	}
+
+	// Aircraft battery model (2 Hz). Separate UDP link, so it does not take part in the sensor flow control.
+	if (std::fabs(currentSimTime - lastBatterySendTime) >= 0.5f) {
+		MAVLinkManager::sendBatteryStatus();
+		lastBatterySendTime = currentSimTime;
 	}
 
 

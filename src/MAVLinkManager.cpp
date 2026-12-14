@@ -1,4 +1,5 @@
 #include "MAVLinkManager.h"
+#include "BatteryMessage.h"
 #include "ConnectionManager.h"
 #include "DataRefManager.h"
 #include "DataRefProvider.h"
@@ -1223,6 +1224,30 @@ void MAVLinkManager::sendData(const mavlink_message_t& msg) {
 	ConnectionManager::sendData(buffer, len);
 }
 
+
+
+/**
+ * @brief Sends the aircraft's own battery model to PX4, if it has one.
+ *
+ * Aircraft without the xts/batt datarefs send nothing. PX4's simulator link ignores BATTERY_STATUS, so this goes to
+ * its onboard MAVLink port. Set SIM_BAT_ENABLE 0 in the PX4 airframe to stop PX4's own simulated battery.
+ */
+void MAVLinkManager::sendBatteryStatus() {
+	const auto read = [](const char* name, float& value) {
+		const XPLMDataRef ref = XPLMFindDataRef(name);
+		if (!ref || !XPLMIsDataRefGood(ref)) return false;
+		value = XPLMGetDataf(ref);
+		return std::isfinite(value);
+	};
+	float voltage = 0.0f, current = 0.0f, soc = 0.0f, usedMah = 0.0f;
+	if (!ConnectionManager::isConnected() || !read("xts/batt/voltage", voltage) || !read("xts/batt/current", current) ||
+		!read("xts/batt/soc", soc) || !read("xts/batt/used_mah", usedMah) || voltage <= 0.0f) {
+		return;
+	}
+
+	uint8_t buffer[MAVLINK_MAX_PACKET_LEN];
+	ConnectionManager::sendOnboardUdp(buffer, encodeBatteryStatus(buffer, voltage, current, soc, usedMah));
+}
 
 
 /**

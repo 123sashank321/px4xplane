@@ -87,6 +87,7 @@ set(HEADERS
     include/ActuatorSafety.h
     include/CameraPresets.h
     include/CameraViewControls.h
+    include/BatteryMessage.h
     include/ByteSendQueue.h
     include/ConfigManager.h
     include/configReader.h
@@ -566,6 +567,20 @@ if(PX4XPLANE_BUILD_TESTS)
     )
     px4xplane_enable_test_assertions(byte_send_queue_test)
     add_test(NAME byte_send_queue_test COMMAND byte_send_queue_test)
+
+    add_executable(battery_message_test tests/battery_message_test.cpp)
+    target_include_directories(battery_message_test PRIVATE
+        ${CMAKE_SOURCE_DIR}/include
+        ${CMAKE_SOURCE_DIR}/lib/mavlink/c_library_v2
+        ${CMAKE_SOURCE_DIR}/lib/mavlink/c_library_v2/common
+        ${CMAKE_SOURCE_DIR}/lib/mavlink/c_library_v2/all
+    )
+    if(WIN32)
+        target_compile_definitions(battery_message_test PRIVATE NOMINMAX)
+        target_link_libraries(battery_message_test PRIVATE ws2_32)
+    endif()
+    px4xplane_enable_test_assertions(battery_message_test)
+    add_test(NAME battery_message_test COMMAND battery_message_test)
 
     add_executable(hil_sensor_flow_controller_test
         tests/hil_sensor_flow_controller_test.cpp

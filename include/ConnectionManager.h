@@ -22,6 +22,7 @@ public:
     static void disconnect();
     static uint64_t sendData(const uint8_t* buffer, int len);
     static bool flushSendQueue();
+    static void sendOnboardUdp(const uint8_t* buffer, int len);
     static bool isSendComplete(uint64_t completionToken);
     static size_t getPendingSendBytes();
     static void receiveData(uint32_t initialWaitUsec = 0);
@@ -39,6 +40,7 @@ private:
     static void closeSocket(SocketHandle& sock);
     static SocketHandle sockfd;
     static SocketHandle newsockfd;
+    static SocketHandle onboardUdpSocket;
     static std::string status;
     static int sitlPort;
     static std::string lastMessage; // Variable to keep the last message

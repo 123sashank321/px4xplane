@@ -18,6 +18,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Link the C++ runtime into the Linux plugin, so one binary serves Ubuntu 22.04
   and 24.04. Build both in CI.
 - Add ready-to-copy Windows and Linux binaries in `prebuilt/`.
+- Send the aircraft's own battery to PX4 when it has the `xts/batt/voltage`,
+  `current`, `soc` and `used_mah` datarefs (X_Tailsitter_13). `BATTERY_STATUS`
+  goes at 2 Hz to UDP 14280 on the PX4 host, because PX4's simulator link ignores
+  it. Airframe 5031 turns PX4's simulated battery off. Other aircraft are
+  unaffected. PX4 instance 0 only.
 
 ## [4.5.1] - 2026-12-08
 
