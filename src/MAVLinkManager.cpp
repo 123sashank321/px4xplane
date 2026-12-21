@@ -1250,6 +1250,14 @@ void MAVLinkManager::sendBatteryStatus() {
 }
 
 
+void MAVLinkManager::sendHeartbeat() {
+	if (!ConnectionManager::isConnected()) return;
+	mavlink_message_t msg;
+	mavlink_msg_heartbeat_pack(255, MAV_COMP_ID_MISSIONPLANNER, &msg, MAV_TYPE_GCS, MAV_AUTOPILOT_INVALID, 0, 0, MAV_STATE_ACTIVE);
+	sendData(msg);
+}
+
+
 /**
  * @brief Sends the HIL RC Inputs to the MAVLink connection.
  *

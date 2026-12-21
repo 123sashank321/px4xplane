@@ -175,6 +175,12 @@ int ConfigManager::hil_sensor_feedback_timeout_ms = 500;
 int ConfigManager::hil_sensor_feedback_startup_timeout_ms = 10000;
 float ConfigManager::gps_horizontal_accuracy_m = 1.5f;
 float ConfigManager::gps_vertical_accuracy_m = 1.0f;
+#if IBM
+std::string ConfigManager::hitl_serial_port = "COM3";
+#else
+std::string ConfigManager::hitl_serial_port = "/dev/ttyACM0";
+#endif
+int ConfigManager::hitl_baud = 921600;
 
 
 /**
@@ -292,6 +298,8 @@ void ConfigManager::loadConfiguration() {
         (int)ini.GetLongValue("", "hil_sensor_feedback_startup_timeout_ms", 10000);
     gps_horizontal_accuracy_m = static_cast<float>(ini.GetDoubleValue("", "gps_horizontal_accuracy_m", 1.5));
     gps_vertical_accuracy_m = static_cast<float>(ini.GetDoubleValue("", "gps_vertical_accuracy_m", 1.0));
+    hitl_serial_port = ini.GetValue("", "hitl_serial_port", hitl_serial_port.c_str());
+    hitl_baud = (int)ini.GetLongValue("", "hitl_baud", 921600);
 
     // Validate rates (minimum 1 Hz, maximum 500 Hz)
     if (mavlink_sensor_rate_hz < 1 || mavlink_sensor_rate_hz > 500) {

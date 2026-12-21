@@ -16,6 +16,8 @@ static constexpr SocketHandle INVALID_SOCKET_HANDLE = -1;
 class ConnectionManager {
 public:
     static void setupServerSocket();
+    static bool openSerial(const std::string& device, int baud);  // HITL: PX4 autopilot over USB/UART
+    static bool isSerialLink();
     static void tryAcceptConnection();  // RENAMED from acceptConnection() - now non-blocking
     static bool isWaitingForConnection();  // NEW: Check if socket ready but not connected
     static bool isConnectionActiveOrWaiting();
@@ -38,6 +40,10 @@ public:
 
 private:
     static void closeSocket(SocketHandle& sock);
+    static void onConnected();
+    static int rawSend(const uint8_t* buffer, int len);
+    static int rawRecv(uint8_t* buffer, int len);
+    static bool serialLink;  // newsockfd holds a serial fd (POSIX) or HANDLE (Windows)
     static SocketHandle sockfd;
     static SocketHandle newsockfd;
     static SocketHandle onboardUdpSocket;

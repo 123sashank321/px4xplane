@@ -12,6 +12,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <arpa/inet.h>
+#include <termios.h>
 
 #endif
 #include "XPLMUtilities.h"
@@ -28,6 +29,7 @@
 #include <ConfigManager.h>
 
 static bool connected = false;
+bool ConnectionManager::serialLink = false;
 std::map<int, int> ConnectionManager::motorMappings;
 SocketHandle ConnectionManager::sockfd = INVALID_SOCKET_HANDLE;
 SocketHandle ConnectionManager::newsockfd = INVALID_SOCKET_HANDLE;
@@ -200,6 +202,143 @@ void ConnectionManager::setupServerSocket() {
 
 
 /**
+ * @brief HITL: open the serial port of a real PX4 autopilot (USB CDC or UART).
+ *
+ * The autopilot must run with SYS_HITL=1. It then streams HIL_ACTUATOR_CONTROLS on the
+ * link and takes HIL_SENSOR/HIL_GPS from it, exactly like the SITL TCP link.
+ */
+bool ConnectionManager::openSerial(const std::string& device, int baud) {
+    if (connected || sockfd != INVALID_SOCKET_HANDLE || newsockfd != INVALID_SOCKET_HANDLE) {
+        return false;
+    }
+    XPLMDebugString(("px4xplane: Opening HITL serial port " + device + " at " + std::to_string(baud) + " baud\n").c_str());
+
+#if IBM
+    const std::string path = device.rfind("\\\\.\\", 0) == 0 ? device : "\\\\.\\" + device;  // COM10+ need the \\.\ prefix
+    HANDLE h = CreateFileA(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    bool ok = h != INVALID_HANDLE_VALUE;
+    if (ok) {
+        DCB dcb{};
+        dcb.DCBlength = sizeof(dcb);
+        ok = GetCommState(h, &dcb) != 0;
+        dcb.BaudRate = static_cast<DWORD>(baud);
+        dcb.ByteSize = 8;
+        dcb.Parity = NOPARITY;
+        dcb.StopBits = ONESTOPBIT;
+        dcb.fBinary = TRUE;
+        dcb.fParity = FALSE;
+        dcb.fOutxCtsFlow = FALSE;
+        dcb.fOutxDsrFlow = FALSE;
+        dcb.fOutX = FALSE;
+        dcb.fInX = FALSE;
+        dcb.fDtrControl = DTR_CONTROL_ENABLE;  // PX4 USB CDC only talks once DTR is set
+        dcb.fRtsControl = RTS_CONTROL_ENABLE;
+        COMMTIMEOUTS timeouts{};
+        timeouts.ReadIntervalTimeout = MAXDWORD;   // ReadFile returns at once with what is buffered
+        timeouts.WriteTotalTimeoutConstant = 20;   // short write stall, rest stays queued
+        ok = ok && SetCommState(h, &dcb) && SetCommTimeouts(h, &timeouts) &&
+            PurgeComm(h, PURGE_RXCLEAR | PURGE_TXCLEAR);
+        if (!ok) CloseHandle(h);
+    }
+    if (!ok) {
+        status = "Serial Error";
+        setLastMessage("Cannot open " + device + ": " + socketErrorString());
+        XPLMDebugString(("px4xplane: HITL serial open failed: " + socketErrorString() + "\n").c_str());
+        XPLMSpeakString("Serial port failed");
+        return false;
+    }
+    newsockfd = reinterpret_cast<SocketHandle>(h);
+#else
+    speed_t speed = B115200;
+    switch (baud) {
+    case 57600: speed = B57600; break;
+    case 115200: speed = B115200; break;
+    case 230400: speed = B230400; break;
+#ifdef B460800
+    case 460800: speed = B460800; break;
+#endif
+#ifdef B921600
+    case 921600: speed = B921600; break;
+#endif
+#ifdef B1500000
+    case 1500000: speed = B1500000; break;
+#endif
+#ifdef B3000000
+    case 3000000: speed = B3000000; break;
+#endif
+    default:
+        // ponytail: fixed termios table; macOS needs IOSSIOSPEED for >230400 on real UARTs. USB CDC ignores baud.
+        XPLMDebugString("px4xplane: Unsupported HITL baud rate, using 115200 (USB CDC ignores it)\n");
+    }
+
+    const int fd = open(device.c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK);
+    termios tio{};
+    bool ok = fd >= 0 && tcgetattr(fd, &tio) == 0;
+    if (ok) {
+        cfmakeraw(&tio);
+        tio.c_cflag |= CLOCAL | CREAD;
+        tio.c_cflag &= ~CRTSCTS;
+        tio.c_cc[VMIN] = 0;
+        tio.c_cc[VTIME] = 0;
+        ok = cfsetispeed(&tio, speed) == 0 && cfsetospeed(&tio, speed) == 0 &&
+            tcsetattr(fd, TCSANOW, &tio) == 0;
+        tcflush(fd, TCIOFLUSH);
+    }
+    if (!ok) {
+        const std::string error = socketErrorString();
+        if (fd >= 0) close(fd);
+        status = "Serial Error";
+        setLastMessage("Cannot open " + device + ": " + error +
+            (errno == EACCES ? " (add your user to the dialout group)" : ""));
+        XPLMDebugString(("px4xplane: HITL serial open failed: " + error + "\n").c_str());
+        XPLMSpeakString("Serial port failed");
+        return false;
+    }
+    newsockfd = fd;
+#endif
+
+    serialLink = true;
+    peerEndpoint = device;
+    pendingSendQueue.clear();
+    onConnected();
+    return true;
+}
+
+bool ConnectionManager::isSerialLink() {
+    return serialLink;
+}
+
+int ConnectionManager::rawSend(const uint8_t* buffer, int len) {
+    if (serialLink) {
+#if IBM
+        DWORD written = 0;
+        return WriteFile(reinterpret_cast<HANDLE>(newsockfd), buffer, static_cast<DWORD>(len), &written, nullptr)
+            ? static_cast<int>(written) : -1;
+#else
+        return static_cast<int>(write(newsockfd, buffer, static_cast<size_t>(len)));
+#endif
+    }
+    int sendFlags = 0;
+#if (LIN || APL) && defined(MSG_NOSIGNAL)
+    sendFlags = MSG_NOSIGNAL;
+#endif
+    return send(newsockfd, reinterpret_cast<const char*>(buffer), len, sendFlags);
+}
+
+int ConnectionManager::rawRecv(uint8_t* buffer, int len) {
+    if (serialLink) {
+#if IBM
+        DWORD got = 0;
+        return ReadFile(reinterpret_cast<HANDLE>(newsockfd), buffer, static_cast<DWORD>(len), &got, nullptr)
+            ? static_cast<int>(got) : -1;
+#else
+        return static_cast<int>(read(newsockfd, buffer, static_cast<size_t>(len)));
+#endif
+    }
+    return recv(newsockfd, reinterpret_cast<char*>(buffer), len, 0);
+}
+
+/**
  * @brief Non-blocking poll for incoming PX4 connection.
  *
  * CRITICAL FIX (January 2025): Non-blocking connection accept
@@ -265,14 +404,18 @@ void ConnectionManager::tryAcceptConnection() {
         closeSocket(onboardUdpSocket);
     }
 
-    // Successfully connected!
-    std::string connectedMsg = "px4xplane: PX4 SITL connected successfully from " + peerEndpoint + "\n";
+    onConnected();
+}
+
+void ConnectionManager::onConnected() {
+    const char* kind = serialLink ? "PX4 HITL" : "PX4 SITL";
+    std::string connectedMsg = std::string("px4xplane: ") + kind + " connected successfully from " + peerEndpoint + "\n";
     XPLMDebugString(connectedMsg.c_str());
     connected = true;
 
     // UX FIX (January 2025): Update status and notify user
     status = "Connected";
-    setLastMessage("PX4 SITL connected from " + peerEndpoint);
+    setLastMessage(std::string(kind) + " connected from " + peerEndpoint);
     XPLMSpeakString("PX4 connected");  // Audio feedback
 
     // CRITICAL: Update menu to show "Disconnect from SITL"
@@ -384,16 +527,22 @@ void ConnectionManager::disconnect() {
 
     closeSocket(sockfd);
     sockfd = INVALID_SOCKET_HANDLE;
-    closeSocket(newsockfd); // Close the newsockfd
+#if IBM
+    if (serialLink && newsockfd != INVALID_SOCKET_HANDLE) {
+        CloseHandle(reinterpret_cast<HANDLE>(newsockfd));  // closesocket() does not close a HANDLE
+    } else
+#endif
+    closeSocket(newsockfd); // Close the newsockfd (close() also closes a POSIX serial fd)
     newsockfd = INVALID_SOCKET_HANDLE;
     closeSocket(onboardUdpSocket);
+    serialLink = false;
     pendingSendQueue.clear();
     peerEndpoint.clear();
 
     connected = false;
     status = "Disconnected";
-    setLastMessage(wasConnected ? "Disconnected from PX4 SITL." : "PX4 connection wait cancelled.");
-    XPLMDebugString(wasConnected ? "px4xplane: Disconnected from SITL\n" : "px4xplane: PX4 connection wait cancelled\n");
+    setLastMessage(wasConnected ? "Disconnected from PX4." : "PX4 connection wait cancelled.");
+    XPLMDebugString(wasConnected ? "px4xplane: Disconnected from PX4\n" : "px4xplane: PX4 connection wait cancelled\n");
     XPLMDebugString("px4xplane: Socket closed\n");
 
     // UX FIX (January 2025): Update menu and notify user
@@ -435,6 +584,10 @@ uint64_t ConnectionManager::sendData(const uint8_t* buffer, int len) {
 }
 
 void ConnectionManager::sendOnboardUdp(const uint8_t* buffer, int len) {
+    if (serialLink) {
+        sendData(buffer, len);  // HITL: the autopilot's own MAVLink receiver is on the serial link
+        return;
+    }
     if (onboardUdpSocket != INVALID_SOCKET_HANDLE) {
         // Best effort: a lost datagram is replaced by the next one.
         (void)send(onboardUdpSocket, reinterpret_cast<const char*>(buffer), len, 0);
@@ -456,15 +609,7 @@ bool ConnectionManager::flushSendQueue() {
            bytesSentThisCall < MAX_SEND_BYTES_PER_FRAME) {
         const size_t remaining = pendingSendQueue.pendingSize();
         const size_t requestBytes = std::min(remaining, MAX_SEND_BYTES_PER_FRAME - bytesSentThisCall);
-        int sendFlags = 0;
-#if (LIN || APL) && defined(MSG_NOSIGNAL)
-        sendFlags = MSG_NOSIGNAL;
-#endif
-        const int bytesSent = send(
-            newsockfd,
-            reinterpret_cast<const char*>(pendingSendQueue.data()),
-            static_cast<int>(requestBytes),
-            sendFlags);
+        const int bytesSent = rawSend(pendingSendQueue.data(), static_cast<int>(requestBytes));
 
         if (bytesSent < 0) {
             if (socketWouldBlock()) {
@@ -479,6 +624,9 @@ bool ConnectionManager::flushSendQueue() {
         }
 
         if (bytesSent == 0) {
+            if (serialLink) {
+                return true;  // serial write timeout: UART buffer full, retry next frame
+            }
             XPLMDebugString("px4xplane: PX4 closed the MAVLink socket while sending\n");
             disconnect();
             return false;
@@ -513,7 +661,12 @@ void ConnectionManager::receiveData(uint32_t initialWaitUsec) {
     uint8_t buffer[RECV_BUFFER_SIZE];
 
     int passes = 0;
+    bool pollable = true;
+#if IBM
+    pollable = !serialLink;  // select() only works on sockets on Windows; the COM port read is non-blocking
+#endif
     for (; passes < MAX_RECV_PASSES_PER_FRAME; ++passes) {
+      if (pollable) {
         // Set up the read set and timeout for select
         fd_set readSet;
         FD_ZERO(&readSet);
@@ -536,8 +689,9 @@ void ConnectionManager::receiveData(uint32_t initialWaitUsec) {
         if (result == 0 || !FD_ISSET(newsockfd, &readSet)) {
             break;
         }
+      }
 
-        int bytesReceived = recv(newsockfd, reinterpret_cast<char*>(buffer), sizeof(buffer), 0);
+        int bytesReceived = rawRecv(buffer, sizeof(buffer));
         if (bytesReceived < 0) {
             if (socketWouldBlock()) {
                 break;
@@ -549,7 +703,11 @@ void ConnectionManager::receiveData(uint32_t initialWaitUsec) {
             return;
         }
         else if (bytesReceived == 0) {
-            XPLMDebugString("px4xplane: PX4 closed the MAVLink socket\n");
+            if (!pollable) {
+                break;  // Windows COM port: nothing buffered
+            }
+            // POSIX: readable but 0 bytes = socket closed or serial hangup (cable pulled)
+            XPLMDebugString("px4xplane: PX4 closed the MAVLink link\n");
             disconnect();
             return;
         }

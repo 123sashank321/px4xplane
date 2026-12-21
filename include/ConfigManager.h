@@ -186,6 +186,8 @@ public:
     static int hil_sensor_feedback_startup_timeout_ms; // Deadline for initial PX4 output
     static float gps_horizontal_accuracy_m;  // HIL_GPS eph, meters
     static float gps_vertical_accuracy_m;    // HIL_GPS epv, meters
+    static std::string hitl_serial_port;     // HITL autopilot port, e.g. /dev/ttyACM0 or COM5
+    static int hitl_baud;                    // ignored by USB CDC, used by UART/FTDI links
 
 private:
     static std::vector<int> parseMotorIndices(const std::string& indicesStr);

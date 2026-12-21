@@ -76,6 +76,7 @@ static int g_cameraMenuItemIndex = -1; // Global variable to store the index of 
 #define MENU_ITEM_SHOW_DOCS_REFERENCE ((void*)106)
 #define MENU_ITEM_SHOW_CONFIG_EDITOR_LOCATION ((void*)107)
 #define MENU_ITEM_SHOW_REPOSITORY ((void*)108)
+#define MENU_ITEM_CONNECT_HITL ((void*)109)
 
 
 // Global variable to hold our command reference
@@ -108,6 +109,7 @@ int toggleEnableHandler(XPLMCommandRef inCommand, XPLMCommandPhase inPhase, void
 void create_menu();
 void toggleEnable();
 void updateMenuItems();
+void connectHITL();
 void createCameraMenuItems();
 void releaseCustomCamera();
 void initializeMessagePeriods();  // Initialize MAVLink message periods from config
@@ -1095,6 +1097,9 @@ void menu_handler(void* in_menu_ref, void* in_item_ref) {
 			updateMenuItems();
 			debugLog("Configuration reloaded from menu");
 		}
+		else if (in_item_ref == MENU_ITEM_CONNECT_HITL) {
+			connectHITL();
+		}
 		else if (in_item_ref == MENU_ITEM_TOGGLE_DIAGNOSTICS) {
 			ConfigManager::diagnostic_log_enabled = !ConfigManager::diagnostic_log_enabled;
 			updateMenuItems();
@@ -1273,6 +1278,28 @@ void toggleEnable() {
 	updateMenuItems(); // Update menu items after toggling connection
 }
 
+// HITL: real PX4 autopilot on a serial port. Same data path as SITL once open.
+void connectHITL() {
+	if (ConnectionManager::isConnectionActiveOrWaiting()) {
+		return;
+	}
+	ConfigManager::loadConfiguration();  // pick up hitl_serial_port / hitl_baud edits without restart
+	const auto* camera = cameraPresetForIndex(g_activeCameraIndex);
+	if (!camera || camera->preset != CameraPreset::Operator) {
+		captureOperatorCamera();
+	}
+	resetFlightLoopTimers();
+	if (ConnectionManager::openSerial(ConfigManager::hitl_serial_port, ConfigManager::hitl_baud)) {
+		resetFlightLoopTimers();  // flow controller was reconfigured for HITL on connect
+		ConnectionStatusHUD::updateStatus(ConnectionStatusHUD::Status::CONNECTED,
+			"HITL - PX4 hardware on " + ConfigManager::hitl_serial_port);
+		if (ConfigManager::operatorViewOnConnect) {
+			applyAutomaticOperatorView();
+		}
+	}
+	updateMenuItems();
+}
+
 
 int getDataRefInt(const char* dataRefName) {
 	XPLMDataRef dataRef = XPLMFindDataRef(dataRefName);
@@ -1341,10 +1368,6 @@ void create_menu() {
 	XPLMRegisterCommandHandler(toggleEnableCmd, toggleEnableHandler, 1, (void*)0);
 	registerCameraCommands();
 	createCameraMenuItems();
-	XPLMAppendMenuSeparator(g_menu_id);
-	XPLMAppendMenuItemWithCommand(g_menu_id, "Connect to SITL", toggleEnableCmd);
-	XPLMAppendMenuItemWithCommand(g_menu_id, "Disconnect from SITL", toggleEnableCmd);
-
 	updateMenuItems();
 
 	debugLog("Menu created successfully");
@@ -1388,13 +1411,16 @@ void updateMenuItems() {
 	createCameraMenuItems();
 	XPLMAppendMenuSeparator(g_menu_id);
 	if (ConnectionManager::isConnected()) {
-		XPLMAppendMenuItemWithCommand(g_menu_id, "Disconnect from SITL", toggleEnableCmd);
+		XPLMAppendMenuItemWithCommand(g_menu_id,
+			ConnectionManager::isSerialLink() ? "Disconnect from HITL" : "Disconnect from SITL", toggleEnableCmd);
 	}
 	else if (ConnectionManager::isWaitingForConnection()) {
 		XPLMAppendMenuItemWithCommand(g_menu_id, "Cancel SITL Connection Wait", toggleEnableCmd);
 	}
 	else {
 		XPLMAppendMenuItemWithCommand(g_menu_id, "Connect to SITL", toggleEnableCmd);
+		const std::string hitlLabel = "Connect to HITL (" + ConfigManager::hitl_serial_port + ")";
+		XPLMAppendMenuItem(g_menu_id, hitlLabel.c_str(), MENU_ITEM_CONNECT_HITL, 1);
 	}
 }
 
@@ -1433,7 +1459,9 @@ void initializeMessagePeriods() {
 
     const auto flowSelection =
         HILSensorFlowController::resolveConfig(ConfigManager::hil_sensor_flow_control);
-    const auto flowMode = flowSelection.mode;
+    // HITL: PX4 hardware runs real time and never sets the lockstep flag, so feedback flow control cannot work.
+    const auto flowMode = ConnectionManager::isSerialLink()
+        ? HILSensorFlowController::Mode::UnsafeAsync : flowSelection.mode;
     gActuatorFeedbackEnabled = flowMode == HILSensorFlowController::Mode::ActuatorFeedback;
     gHILSensorFlowController.configure(
         flowMode,
@@ -2188,6 +2216,9 @@ float MyFlightLoopCallback(float inElapsedSinceLastCall, float inElapsedTimeSinc
 	// Aircraft battery model (2 Hz). Separate UDP link, so it does not take part in the sensor flow control.
 	if (std::fabs(currentSimTime - lastBatterySendTime) >= 0.5f) {
 		MAVLinkManager::sendBatteryStatus();
+		if (ConnectionManager::isSerialLink()) {
+			MAVLinkManager::sendHeartbeat();  // HITL: GCS heartbeat for USB MAVLink autostart and the datalink check
+		}
 		lastBatterySendTime = currentSimTime;
 	}
 
